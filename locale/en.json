@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Git Review",
+    "description": "Review-first Git panel in the right Sidebar: working-tree changes, commit list, per-commit diffs, branch switching, and a branch-to-HEAD comparison. Read-only — no commits, no pushes."
+  }
+}

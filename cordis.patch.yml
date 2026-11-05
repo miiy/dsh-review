@@ -1,0 +1,16 @@
+# dsh-review bundle patch.
+#
+# Installed through the official CLI —
+#
+#   dsh plugin --profile web add <path-or-package>
+#
+# — the command reconciles dsh.profile.bundles against installed packages and,
+# seeing this declaration, mounts the row below. The manual equivalent in the
+# profile's cordis.patch.yml is the same insert list.
+#
+# Only the Host half loads through this row (the /dsh-review/api routes).
+# The Client half is served from exports["./client"] and mounts itself into the
+# right Sidebar through the `sidebar.right.pane.tab` seat.
+- insert:
+    - id: review
+      name: 'dsh-review'

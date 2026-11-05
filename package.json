@@ -1,0 +1,75 @@
+{
+  "name": "dsh-review",
+  "version": "0.1.0",
+  "description": "Review-first Git panel for the DSH Web GUI: working-tree changes, commit list, per-commit diffs, and branch switching as a native right-Sidebar tab — read-only, no commits and no pushes.",
+  "icon": "./icon.svg",
+  "type": "module",
+  "license": "MIT",
+  "author": "miiy",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/miiy/dsh-review.git"
+  },
+  "homepage": "https://github.com/miiy/dsh-review#readme",
+  "bugs": {
+    "url": "https://github.com/miiy/dsh-review/issues"
+  },
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "icon.svg",
+    "screenshot.png",
+    "screenshot-wide.png",
+    "index.js",
+    "git.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "MAINTENANCE.md",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.2.1-rc.1 <0.3.0-0"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.18.5"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.0.5"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "cordis",
+    "plugin",
+    "bundle",
+    "git",
+    "diff",
+    "review",
+    "sidebar"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  }
+}
