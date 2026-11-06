@@ -2,6 +2,13 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
+> **Deprecated.** DSH 0.2.2 ships the **Code review and changes** tab in the right
+> Sidebar (`@deepseek-ai/dsh-experimental-client-ui-forge`): this session's code
+> changes, per-file diffs, line comments and change requests. That covers what
+> this panel did, so the plugin is no longer needed and no longer maintained. The
+> repository stays online for reference; it is only worth installing if you are
+> pinned to DSH 0.2.1 or earlier.
+
 A **review-first Git panel for the DSH Web GUI**. It adds one tab to the right
 Sidebar that answers the questions a code review actually asks: what is dirty in my
 work tree, what does this commit change, how does my branch compare to another one,

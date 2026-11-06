@@ -1,6 +1,6 @@
 {
   "name": "dsh-review",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Review-first Git panel for the DSH Web GUI: working-tree changes, commit list, per-commit diffs, and branch switching as a native right-Sidebar tab — read-only, no commits and no pushes.",
   "icon": "./icon.svg",
   "type": "module",

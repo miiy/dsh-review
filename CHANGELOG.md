@@ -2,6 +2,11 @@
 
 Versions follow [SemVer](https://semver.org/).
 
+## 0.2.0
+
+### Deprecated
+- The plugin is deprecated and no longer maintained. DSH 0.2.2 ships the **Code review and changes** tab in the right Sidebar (`@deepseek-ai/dsh-experimental-client-ui-forge`) with per-file diffs, line comments and change requests, which covers what the panel did. The package still works on DSH 0.2.1 and earlier; there will be no further releases.
+
 ## 0.1.0
 
 ### Added
