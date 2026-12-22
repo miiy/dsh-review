@@ -20,6 +20,7 @@ import { git } from '../git.js'
  */
 function mount(cwd) {
   let handler
+  let route
   const session = { header: { cwd } }
   const ctx = {
     sessions: { get: (id) => (id === 'session-1' ? session : undefined) },
@@ -28,10 +29,11 @@ function mount(cwd) {
       return undefined
     },
     effect: (fn) => fn(),
-    webServer: { register: (route) => { handler = route.handler; return () => {} } },
+    webServer: { register: (entry) => { route = entry; handler = entry.handler; return () => {} } },
   }
   apply(ctx, Config({}))
   assert.equal(typeof handler, 'function', 'the route was not registered')
+  assert.equal(route.auth, 'required', 'the route must require an admitted browser')
   return {
     async call(method, payload = {}) {
       const request = Object.assign(new EventEmitter(), {

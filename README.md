@@ -5,9 +5,9 @@
 > **Deprecated.** DSH 0.2.2 ships the **Code review and changes** tab in the right
 > Sidebar (`@deepseek-ai/dsh-experimental-client-ui-forge`): this session's code
 > changes, per-file diffs, line comments and change requests. That covers what
-> this panel did, so the plugin is no longer needed and no longer maintained. The
-> repository stays online for reference; it is only worth installing if you are
-> pinned to DSH 0.2.1 or earlier.
+> this panel did, so the plugin receives no feature work; `0.2.1` is a
+> compatibility-only release for DSH 0.3.0-rc.4. Use the built-in tab whenever
+> it is available.
 
 A **review-first Git panel for the DSH Web GUI**. It adds one tab to the right
 Sidebar that answers the questions a code review actually asks: what is dirty in my
@@ -86,12 +86,12 @@ only candidate automatically, and asks when there are several.
 - References are fenced by `rev-parse --verify`, paths must be repository-relative (no `..`, no leading dash).
 - Commands carry `GIT_TERMINAL_PROMPT=0` and `GIT_OPTIONAL_LOCKS=0`; diffs use `--no-color --no-ext-diff --no-textconv`.
 - `checkout` refuses any staged or unstaged tracked change and returns the affected files. Untracked files alone do not block it.
-- The route is fenced with the Host connection's `requestRejection`, so a non-loopback request without a same-origin or paired origin is rejected.
+- The route registers with WebServer's `auth: 'required'` policy, so WebServer and Connection reject requests without an admitted browser or a same-origin Host/Origin fence.
 - A repository the client asks for must be the work tree the Session directory sits in, or one inside it; anything else answers `forbidden-root`.
 
 ## Requirements
 
-- DeepSeek Harness `>= 0.2.1-rc.1 < 0.3.0` on the Web profile
+- DeepSeek Harness `^0.3.0-rc.4` on the Web profile
 - `git` on the Host, and the Session working directory inside a git working tree
 
 ## Limitations

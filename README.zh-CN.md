@@ -4,8 +4,8 @@
 
 > **已废弃。** DSH 0.2.2 起，右侧栏自带**代码审查和变更**标签页
 > （`@deepseek-ai/dsh-experimental-client-ui-forge`）：本会话的代码变更、逐文件对比、
-> 行级评论和变更请求。已经覆盖本面板的功能，因此这个插件不再需要，也不再维护。
-> 仓库保留作参考；只有停留在 DSH 0.2.1 及更早版本时才值得安装。
+> 行级评论和变更请求。已经覆盖本面板的功能，因此这个插件不再增加功能；
+> `0.2.1` 只是针对 DSH 0.3.0-rc.4 的兼容性发布。内置标签页可用时请优先用内置的。
 
 给 DSH Web GUI 用的**审查型 Git 面板**。它在右侧栏加一个标签页，专门回答代码审查真正要问的几件事：
 我的工作区改了什么、这个 commit 改了什么、我这个分支和另一个分支差多少、我现在在哪个分支上——
@@ -74,12 +74,12 @@ dsh plugin --profile <profile> add github:miiy/dsh-review
 - 引用先过 `rev-parse --verify`；路径必须是仓库相对路径（不许 `..`、不许以 `-` 开头）。
 - 命令带 `GIT_TERMINAL_PROMPT=0` 和 `GIT_OPTIONAL_LOCKS=0`；diff 使用 `--no-color --no-ext-diff --no-textconv`。
 - `checkout` 遇到任何已暂存或未暂存的**已跟踪**改动就拒绝，并返回受影响文件；仅未跟踪文件不阻塞切换。
-- 路由用宿主连接的 `requestRejection` 做围栏：非回环且非同源/未配对来源的请求会被拒绝。
+- 路由以 WebServer 的 `auth: 'required'` 注册：没有已认证浏览器或未通过同源 Host/Origin 围栏的请求会被 WebServer 与 Connection 拒绝。
 - 客户端指定的仓库必须是会话工作目录所在的工作区或它下面的工作区，否则返回 `forbidden-root`。
 
 ## 要求
 
-- DeepSeek Harness `>= 0.2.1-rc.1 < 0.3.0` 的 Web profile
+- DeepSeek Harness `^0.3.0-rc.4` 的 Web profile
 - 宿主机有 `git`，且会话工作目录位于一个 git 工作区内
 
 ## 已知限制

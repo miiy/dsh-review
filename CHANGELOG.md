@@ -2,10 +2,19 @@
 
 Versions follow [SemVer](https://semver.org/).
 
+## 0.2.1
+
+### Changed
+- Compatibility-only release for DeepSeek Harness `0.3.0-rc.4` (`engines.dsh: ^0.3.0-rc.4`).
+- Registers the API route with WebServer `auth: 'required'` and lets WebServer/Connection enforce admission, replacing the removed `Connection.requestRejection`.
+- Widen the optional `@deepseek-ai/cordis` peer range to `^4.0.5`.
+
+The plugin remains deprecated; DSH 0.2.2 and newer already include the Code review and changes tab. Use this release only when the built-in tab is unavailable in your composition.
+
 ## 0.2.0
 
 ### Deprecated
-- The plugin is deprecated and no longer maintained. DSH 0.2.2 ships the **Code review and changes** tab in the right Sidebar (`@deepseek-ai/dsh-experimental-client-ui-forge`) with per-file diffs, line comments and change requests, which covers what the panel did. The package still works on DSH 0.2.1 and earlier; there will be no further releases.
+- The plugin is deprecated and receives no feature work. DSH 0.2.2 ships the **Code review and changes** tab in the right Sidebar (`@deepseek-ai/dsh-experimental-client-ui-forge`) with per-file diffs, line comments and change requests, which covers what the panel did. The later `0.2.1` release is compatibility-only for DSH 0.3.0-rc.4.
 
 ## 0.1.0
 

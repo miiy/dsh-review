@@ -67,6 +67,7 @@ export function apply(ctx, config) {
     () => ctx.webServer.register({
       kind: 'prefix',
       path: ROUTE_PREFIX,
+      auth: 'required',
       handler: (request, response) => handleRequest(ctx, options, request, response),
     }),
     'dsh-review: /dsh-review/api git routes',
@@ -74,7 +75,9 @@ export function apply(ctx, config) {
 }
 
 /**
- * Answer one panel request: fence, dispatch, and write the envelope.
+ * Answer one admitted panel request: dispatch and write the envelope.
+ * WebServer's `required` route policy has already verified the browser and
+ * Connection's Host/Origin fence before this handler runs.
  * @param {object} ctx - host context.
  * @param {object} options - config plus command bounds.
  * @param {object} request - node request.
@@ -82,14 +85,6 @@ export function apply(ctx, config) {
  * @returns {Promise<void>} resolves after the response is written.
  */
 async function handleRequest(ctx, options, request, response) {
-  const rejection = ctx.get('connection')?.requestRejection(request)
-  if (rejection !== undefined && rejection !== null && rejection !== false) {
-    sendJson(response, typeof rejection === 'number' ? rejection : 403, {
-      ok: false,
-      error: { code: 'forbidden', message: 'this request is not allowed through this connection' },
-    })
-    return
-  }
   if (request.method !== 'POST') {
     sendJson(response, 405, { ok: false, error: { code: 'method-not-allowed', message: 'POST required' } })
     return

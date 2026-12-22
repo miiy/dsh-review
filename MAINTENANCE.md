@@ -17,8 +17,7 @@ depends on is listed here, together with what breaks when upstream moves it.
 | `inject: (sessionId) => ({ sessionId })` → body prop | same | the panel cannot resolve a Session and says so |
 | `useTabInfo()` prop → `info.tab.visible`, `info.tab.signal` | same | polling and cancellation stop working; requests outlive their tab |
 | `ctx.locale.register(ns, { zh, en })` (throws on a duplicate `(ns, locale)`) and `ctx.locale.bind(ns)` | `packages/client/locale` | labels degrade to raw keys |
-| `ctx.webServer.register({ kind: 'prefix', path, handler })` — a duplicate prefix route fails the whole tree at boot | `packages/host/web-server` | boot failure; keep the path namespaced (`/dsh-review/api`) |
-| `ctx.get('connection').requestRejection(req)` | `packages/client/connection` | the fence is skipped; the route becomes reachable from any origin |
+| `ctx.webServer.register({ kind: 'prefix', path, auth: 'required', handler })` — a duplicate prefix route fails the whole tree at boot | `packages/host/webserver` | boot failure; keep the path namespaced (`/dsh-review/api`), and keep `required` admission so WebServer/Connection reject unauthenticated or cross-origin callers |
 | `ctx.sessions.get(id)` and `ctx.get('workingDirectory').get(session)` | `packages/session`, `packages/working-directory` | the working directory cannot be resolved (`no-session`) |
 | `git rev-parse --show-toplevel` for the work-tree root, and a bounded `readdir` walk for nested roots | git itself, `node:fs` | the chooser lists nothing; the default root still resolves |
 | Client fetch base `new URL('dsh-review/api/…', document.baseURI)` | shell `<base href="./">` | a leading `/` breaks a reverse-proxied mount |
@@ -43,7 +42,7 @@ git -C <dsh-checkout> log --oneline <old>..<new> -- \
   packages/client/ui-slots/src/index.ts \
   packages/client/ui-primitives/src/index.ts \
   packages/client/locale/src/index.ts \
-  packages/host/web-server/src/index.ts
+  packages/host/webserver/src/index.ts
 
 # 2. Cheap gate: the parsers and the client contract
 node --test
