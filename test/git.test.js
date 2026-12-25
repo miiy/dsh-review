@@ -1,5 +1,5 @@
 /**
- * Parser and command tests for the git review panel, run with `node --test`.
+ * Parser and command tests for the review panel, run with `node --test`.
  *
  * Every parser is exercised against real git output captured from a throwaway
  * repository, so the argument lists in this file are the same ones the plugin

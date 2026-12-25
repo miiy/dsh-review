@@ -1,5 +1,5 @@
 /**
- * Route tests for the git review panel: mount the plugin on a stub host context
+ * Route tests for the review panel: mount the plugin on a stub host context
  * and drive its one HTTP route with fake request and response objects.
  */
 
@@ -12,13 +12,14 @@ import test from 'node:test'
 
 import { Config, apply } from '../index.js'
 import { git } from '../git.js'
+import { DEFAULT_TEMPLATE } from '../review.js'
 
 /**
  * Mount the plugin on a stub context bound to one directory.
  * @param {string} cwd - directory the fake Session works in.
  * @returns {{call: (method: string, payload?: object) => Promise<object>}} route caller.
  */
-function mount(cwd) {
+function mount(cwd, { editor } = {}) {
   let handler
   let route
   const session = { header: { cwd } }
@@ -26,8 +27,10 @@ function mount(cwd) {
     sessions: { get: (id) => (id === 'session-1' ? session : undefined) },
     get: (name) => {
       if (name === 'workingDirectory') return { get: (target) => target.header.cwd }
+      if (name === 'configEditor') return editor
       return undefined
     },
+    fiber: { entry: editor?.entry ?? {} },
     effect: (fn) => fn(),
     webServer: { register: (entry) => { route = entry; handler = entry.handler; return () => {} } },
   }
@@ -343,5 +346,115 @@ test('a remote symbolic HEAD is not listed as a branch', async () => {
     assert.deepEqual(answer.body.value.remote.map((entry) => entry.name), ['origin/main'])
   } finally {
     await fixture.dispose()
+  }
+})
+
+test('review settings save the template through the editor form', async () => {
+  const repo = await repository()
+  try {
+    const writes = []
+    const editor = {
+      edit: async (entry, change) => {
+        assert.equal(entry, editor.entry, 'the plugin entry is passed to the Host editor')
+        writes.push(change({ reviewTemplate: '' }, {}))
+      },
+    }
+    editor.entry = {}
+    const api = mount(repo.root, { editor })
+    const answer = await api.call('reviewSave', { template: '新模板' })
+    assert.equal(answer.body.ok, true, JSON.stringify(answer.body))
+    assert.equal(writes.length, 1)
+    assert.equal(writes[0].reviewTemplate, '新模板')
+    assert.equal('auditPrompts' in writes[0], false, 'the prompt lists are gone from the saved config')
+  } finally {
+    await repo.dispose()
+  }
+})
+
+test('review settings carry the shipped default template for the reset action', async () => {
+  const repo = await repository()
+  try {
+    const api = mount(repo.root)
+    const answer = await api.call('reviewSettings')
+    assert.equal(answer.body.ok, true, JSON.stringify(answer.body))
+    assert.equal(answer.body.value.usingDefault, true)
+    assert.equal(answer.body.value.template, DEFAULT_TEMPLATE)
+    assert.equal(answer.body.value.defaults.template, DEFAULT_TEMPLATE)
+  } finally {
+    await repo.dispose()
+  }
+})
+
+test('the workspace diff combines staged and unstaged changes for a partially staged file', async () => {
+  const repo = await repository()
+  try {
+    await writeFile(join(repo.root, 'app.js'), 'ONE\ntwo\nthree\n')
+    await git(repo.root, ['add', 'app.js'])
+    await writeFile(join(repo.root, 'app.js'), 'ONE\nTWO\nthree\n')
+    const api = mount(repo.root)
+    const answer = await api.call('diff', { scope: 'workspace', path: 'app.js' })
+    assert.equal(answer.body.ok, true, JSON.stringify(answer.body))
+    const file = answer.body.value.files[0]
+    assert.ok(file)
+    const lines = file.hunks.flatMap((hunk) => hunk.lines.map((line) => line.text))
+    assert.ok(lines.includes('ONE') && lines.includes('TWO'), 'both the staged and unstaged edits are present')
+    assert.equal(file.added, 3)
+    assert.equal(file.deleted, 2)
+
+    await writeFile(join(repo.root, 'new.js'), 'fresh\n')
+    const untracked = await api.call('diff', { scope: 'workspace', path: 'new.js' })
+    assert.equal(untracked.body.value.files[0].path, 'new.js')
+  } finally {
+    await repo.dispose()
+  }
+})
+
+test('a merge commit lists and diffs its changes against the first parent', async () => {
+  const repo = await repository()
+  try {
+    await git(repo.root, ['checkout', '--quiet', '-b', 'feature'])
+    await writeFile(join(repo.root, 'feature.js'), 'merged\n')
+    await git(repo.root, ['add', '.'])
+    await git(repo.root, ['commit', '--quiet', '-m', 'feature work'])
+    await git(repo.root, ['checkout', '--quiet', 'main'])
+    await writeFile(join(repo.root, 'main.js'), 'main\n')
+    await git(repo.root, ['add', '.'])
+    await git(repo.root, ['commit', '--quiet', '-m', 'main work'])
+    await git(repo.root, ['merge', '--quiet', '--no-ff', '--no-edit', 'feature'])
+    const sha = (await git(repo.root, ['rev-parse', 'HEAD'])).trim()
+    const api = mount(repo.root)
+    const detail = await api.call('commit', { sha })
+    assert.equal(detail.body.ok, true, JSON.stringify(detail.body))
+    assert.ok(detail.body.value.files.some((file) => file.path === 'feature.js'))
+    assert.equal(detail.body.value.parents.length, 2)
+    const diff = await api.call('diff', { scope: 'commit', sha })
+    assert.equal(diff.body.ok, true, JSON.stringify(diff.body))
+    assert.ok(diff.body.value.files.some((file) => file.path === 'feature.js'))
+  } finally {
+    await repo.dispose()
+  }
+})
+
+test('the review-list route is dispatched and reports a Host without subagents', async () => {
+  const repo = await repository()
+  try {
+    const api = mount(repo.root)
+    const answer = await api.call('reviewList')
+    assert.equal(answer.body.ok, false)
+    assert.equal(answer.body.error.code, 'review-unavailable')
+  } finally {
+    await repo.dispose()
+  }
+})
+
+test('the problem-feedback route is dispatched and reports a Host without subagents', async () => {
+  const repo = await repository()
+  try {
+    const api = mount(repo.root)
+    const answer = await api.call('reviewFeedback', { key: 'k', problemId: 'p1', note: '自定义处理' })
+    assert.equal(answer.body.ok, false)
+    assert.equal(answer.body.error.code, 'review-unavailable')
+  } finally {
+    await repo.dispose()
   }
 })

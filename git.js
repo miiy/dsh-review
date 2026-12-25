@@ -194,6 +194,80 @@ export function isInside(parent, child) {
   return child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep)
 }
 
+/** Diff arguments shared by every scope: no colour, no external drivers, no textconv. */
+export function diffArguments() {
+  return ['--no-color', '--no-ext-diff', '--no-textconv', `-U${CONTEXT_LINES}`]
+}
+
+/**
+ * Resolve a commitish to its full sha.
+ * @param {string} root - repository root.
+ * @param {string} ref - branch, tag, or abbreviated sha.
+ * @param {object} settings - command bounds.
+ * @returns {Promise<string>} the full sha.
+ * @throws {GitError} `bad-ref` or `unknown-ref` when nothing resolves.
+ */
+export async function resolveCommit(root, ref, settings) {
+  assertRef(ref)
+  const result = await runGit(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], settings)
+  const sha = result.stdout.trim()
+  if (result.code !== 0 || sha === '') throw new GitError('unknown-ref', `no commit matches ${ref}`)
+  return sha
+}
+
+/**
+ * The comparison behind one commit's changes: its first parent, or the
+ * empty tree for a root commit. `git show` alone prints nothing for a clean
+ * merge, so every caller that needs the changes goes through here.
+ * @param {string} root - repository root.
+ * @param {string} sha - full commit id.
+ * @param {object} settings - command bounds.
+ * @returns {Promise<{root: boolean, parent?: string}>} comparison description.
+ */
+export async function commitComparison(root, sha, settings) {
+  const line = await git(root, ['rev-list', '--parents', '-n', '1', sha], settings)
+  const [, ...parents] = line.trim().split(/\s+/)
+  return parents.length === 0 ? { root: true } : { root: false, parent: parents[0] }
+}
+
+/**
+ * Diff one untracked file against an empty side. `--no-index` exits 1
+ * whenever the sides differ, which is the normal case.
+ * @param {string} root - repository root.
+ * @param {string} path - repository-relative path.
+ * @param {object} settings - command bounds.
+ * @returns {Promise<string>} unified diff text.
+ */
+export async function diffAgainstEmpty(root, path, settings) {
+  const result = await runGit(root, ['diff', '--no-index', ...diffArguments(), '--', '/dev/null', path], settings)
+  if (result.code !== 0 && result.code !== 1) throw new GitError('git-failed', result.stderr.trim())
+  return result.stdout
+}
+
+/**
+ * The `git diff` command for one review scope: the working tree against
+ * `HEAD`, one commit against its first parent, or a branch range. The panel
+ * and the Host-side line index both run it, so both see identical rows and
+ * every anchor the panel marks is one the Host can verify.
+ * @param {string} root - repository root.
+ * @param {object} scope - `{ kind: 'workspace' }`, `{ kind: 'commit', sha }`, or `{ kind: 'range', base, head }`.
+ * @param {object} settings - command bounds.
+ * @returns {Promise<{args: string[], scope: object}>} the command, and the scope with full shas.
+ */
+export async function scopeDiffArgs(root, scope, settings) {
+  if (scope.kind === 'workspace') return { args: ['diff', 'HEAD', ...diffArguments()], scope }
+  if (scope.kind === 'commit') {
+    const sha = await resolveCommit(root, scope.sha, settings)
+    const comparison = await commitComparison(root, sha, settings)
+    const args = comparison.root
+      ? ['show', '--format=', '--root', sha, ...diffArguments(), '--']
+      : ['diff', comparison.parent, sha, ...diffArguments(), '--']
+    return { args, scope: { ...scope, sha } }
+  }
+  const [base, head] = await Promise.all([resolveCommit(root, scope.base, settings), resolveCommit(root, scope.head, settings)])
+  return { args: ['diff', `${base}...${head}`, ...diffArguments(), '--'], scope: { ...scope, base, head } }
+}
+
 /**
  * Repositories reachable from one directory: its own working tree when that
  * directory sits inside one, plus every nested working tree within `maxDepth`.

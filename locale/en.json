@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Git Review",
-    "description": "Review-first Git panel in the right Sidebar: working-tree changes, commit list, per-commit diffs, branch switching, and a branch-to-HEAD comparison. Read-only — no commits, no pushes."
+    "title": "AI Review",
+    "description": "Read-only AI code review in the right Sidebar: review a working tree, commit, or branch comparison, read interpretation and problem cards, and follow up or give handling feedback — alongside working-tree diffs, commit history, and branches."
   }
 }

@@ -1,5 +1,5 @@
 /**
- * Host half of the Git review panel.
+ * Host half of the AI review panel.
  *
  * Serves one POST route, `/dsh-review/api/<method>`, over the Host
  * `webServer` service. Every method reads a Session's working directory, runs a
@@ -16,6 +16,9 @@ import {
   GitError,
   assertRef,
   assertRelPath,
+  commitComparison,
+  diffAgainstEmpty,
+  diffArguments,
   git,
   isInside,
   listRepos,
@@ -26,9 +29,19 @@ import {
   parseNumstat,
   parsePatch,
   parseStatus,
+  resolveCommit,
   repoRootOf,
   runGit,
+  scopeDiffArgs,
 } from './git.js'
+import {
+  DEFAULT_TEMPLATE,
+  READONLY_TOOLS,
+  ReviewError,
+  ReviewService,
+  parseScope,
+  promptField,
+} from './review.js'
 
 /** Stable loader identity. */
 export const name = 'dsh-review'
@@ -40,7 +53,10 @@ export const inject = ['webServer', 'sessions']
 export const ROUTE_PREFIX = '/dsh-review/api'
 
 /** Largest JSON request body accepted, in bytes. */
-const REQUEST_MAX_BYTES = 64 * 1024
+const REQUEST_MAX_BYTES = 256 * 1024
+
+/** Longest review key a client may send. */
+const REVIEW_KEY_MAX = 512
 
 /** Bounds applied to every git command. Invalid values fail plugin load. */
 export const Config = z.object({
@@ -52,17 +68,46 @@ export const Config = z.object({
   logPageSize: z.number().step(1).min(10).max(200).default(60),
   /** Directory levels searched for nested repositories. */
   scanDepth: z.number().step(1).min(1).max(8).default(4),
+  /** User override of the review template; empty uses the shipped default. */
+  reviewTemplate: z.string().volatile().default(''),
+  /** Inherited tools a review subagent may keep. `bash` stays because git runs through it. */
+  reviewTools: z.array(z.string()).default(READONLY_TOOLS),
 })
 
 /**
- * Register the git review route.
+ * Register the review route and, when the Host provides them, the
+ * AI review service.
  * @param {object} ctx - host context with `webServer` and `sessions`.
  * @param {object} config - validated bounds.
  * @returns {void}
  */
 export function apply(ctx, config) {
   const settings = { timeoutMs: config.timeoutMs, maxBytes: config.maxDiffBytes }
-  const options = { ...config, settings }
+  const options = {
+    ...config,
+    settings,
+    review: null,
+    reviewOptions: () => ({
+      template: promptField(config.reviewTemplate, DEFAULT_TEMPLATE),
+      tools: Array.isArray(config.reviewTools) ? config.reviewTools : READONLY_TOOLS,
+      settings,
+    }),
+  }
+  /* AI review needs the agent registry and the subagent runtime; a Host
+     without them (or a stub context) still serves the git routes. */
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['agents', 'subagents'], (scoped) => {
+      scoped.effect(() => {
+        options.review = new ReviewService({
+          ctx: scoped,
+          agents: scoped.agents,
+          subagents: scoped.subagents,
+          options: options.reviewOptions,
+        })
+        return () => { options.review = null }
+      }, 'dsh-review: ai review service')
+    })
+  }
   ctx.effect(
     () => ctx.webServer.register({
       kind: 'prefix',
@@ -252,22 +297,6 @@ async function pinnedRoot(cwd, requested, settings) {
 async function reposMethod(ctx, options, payload) {
   const { cwd } = await sessionCwdOf(ctx, payload)
   return listRepos(cwd, options.settings, { maxDepth: options.scanDepth })
-}
-
-/**
- * Resolve a commitish to its full sha.
- * @param {string} root - repository root.
- * @param {string} ref - branch, tag, or abbreviated sha.
- * @param {object} settings - command bounds.
- * @returns {Promise<string>} the full sha.
- * @throws {GitError} when the reference does not resolve to a commit.
- */
-async function resolveCommit(root, ref, settings) {
-  assertRef(ref)
-  const result = await runGit(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], settings)
-  const sha = result.stdout.trim()
-  if (result.code !== 0 || sha === '') throw new GitError('unknown-ref', `no commit matches ${ref}`)
-  return sha
 }
 
 /**
@@ -465,12 +494,19 @@ async function commitMethod(ctx, options, payload) {
   const { settings } = options
   const sha = await resolveCommit(root, payload.sha, settings)
   const format = '%H%x00%h%x00%an%x00%ae%x00%aI%x00%P%x00%D%x00%s%x00%B'
-  const [header, numstat, nameStatus] = await Promise.all([
-    git(root, ['show', '-s', `--format=${format}`, sha], settings),
-    git(root, ['show', '--numstat', '-M', '-z', '--format=', sha, '--'], settings),
-    git(root, ['show', '--name-status', '-M', '-z', '--format=', sha, '--'], settings),
-  ])
+  const header = await git(root, ['show', '-s', `--format=${format}`, sha], settings)
   const [full, short, author, email, date, parents, refs, subject, body] = header.split('\0')
+  const comparison = await commitComparison(root, sha, settings)
+  const numstatArgs = comparison.root
+    ? ['show', '--numstat', '-M', '-z', '--format=', '--root', sha, '--']
+    : ['diff', '--numstat', '-M', '-z', comparison.parent, sha, '--']
+  const statusArgs = comparison.root
+    ? ['show', '--name-status', '-M', '-z', '--format=', '--root', sha, '--']
+    : ['diff', '--name-status', '-M', '-z', comparison.parent, sha, '--']
+  const [numstat, nameStatus] = await Promise.all([
+    git(root, numstatArgs, settings),
+    git(root, statusArgs, settings),
+  ])
   const letters = parseNameStatus(nameStatus)
   const files = []
   for (const [path, counts] of parseNumstat(numstat)) {
@@ -496,11 +532,6 @@ async function commitMethod(ctx, options, payload) {
   }
 }
 
-/** Diff arguments shared by every scope: no colour, no external drivers, no textconv. */
-function diffArguments() {
-  return ['--no-color', '--no-ext-diff', '--no-textconv', '-U3']
-}
-
 /**
  * Unified diff for one scope: work tree, index, one commit, or a range.
  * @param {object} ctx - host context.
@@ -518,24 +549,29 @@ async function diffMethod(ctx, options, payload) {
   if (scope === 'unstaged') {
     args = ['diff', ...diffArguments()]
     label = 'working tree'
+  } else if (scope === 'workspace') {
+    /* The review scope: HEAD against the whole working tree, including the
+       staged layer. Individual staged/unstaged diffs cannot carry an anchor
+       for a partially staged file. */
+    args = ['diff', 'HEAD', ...diffArguments()]
+    label = 'workspace'
   } else if (scope === 'staged') {
     args = ['diff', '--cached', ...diffArguments()]
     label = 'index'
   } else if (scope === 'commit') {
-    const sha = await resolveCommit(root, payload.sha, settings)
-    args = ['show', '--format=', sha, ...diffArguments(), '--']
-    label = sha.slice(0, 7)
+    const resolved = await scopeDiffArgs(root, { kind: 'commit', sha: payload.sha }, settings)
+    args = resolved.args
+    label = resolved.scope.sha.slice(0, 7)
   } else if (scope === 'range') {
-    const base = await resolveCommit(root, payload.base, settings)
-    const head = await resolveCommit(root, payload.head ?? 'HEAD', settings)
-    args = ['diff', `${base}...${head}`, ...diffArguments(), '--']
+    args = (await scopeDiffArgs(root, { kind: 'range', base: payload.base, head: payload.head ?? 'HEAD' }, settings)).args
     label = `${payload.base}...${payload.head ?? 'HEAD'}`
   } else {
     throw new GitError('bad-scope', `unknown diff scope: ${String(scope)}`)
   }
   if (path !== undefined) args.push(path)
   // An untracked file has no index entry, so it is compared against an empty side.
-  const tracked = scope !== 'unstaged' || path === undefined
+  const fromWorktree = scope === 'unstaged' || scope === 'workspace'
+  const tracked = !fromWorktree || path === undefined
     ? true
     : (await runGit(root, ['ls-files', '--error-unmatch', '--', path], settings)).code === 0
   const text = tracked ? await git(root, args, settings) : await diffAgainstEmpty(root, path, settings)
@@ -552,23 +588,7 @@ async function diffMethod(ctx, options, payload) {
     file.added = added
     file.deleted = deleted
   }
-  return { root, scope, label: path ?? label, files, truncated: false }
-}
-
-/**
- * Diff one untracked file against an empty side.
- * @param {string} root - repository root.
- * @param {string} path - repository-relative path.
- * @param {object} settings - command bounds.
- * @returns {Promise<string>} unified diff text.
- */
-async function diffAgainstEmpty(root, path, settings) {
-  const result = await runGit(root, [
-    'diff', '--no-index', ...diffArguments(), '--', '/dev/null', path,
-  ], settings)
-  // `--no-index` reports 1 whenever the sides differ, which is the normal case.
-  if (result.code !== 0 && result.code !== 1) throw new GitError('git-failed', result.stderr.trim())
-  return result.stdout
+  return { root, scope, label: path ?? label, files }
 }
 
 /**
@@ -609,4 +629,160 @@ const METHODS = {
   commit: commitMethod,
   diff: diffMethod,
   checkout: checkoutMethod,
+  reviewStart: reviewStartMethod,
+  reviewAsk: reviewAskMethod,
+  reviewFeedback: reviewFeedbackMethod,
+  reviewCancel: reviewCancelMethod,
+  reviewState: reviewStateMethod,
+  reviewList: reviewListMethod,
+  reviewSettings: reviewSettingsMethod,
+  reviewSave: reviewSaveMethod,
+}
+
+/** The AI review service, or a stable error on a Host without subagents. */
+function reviewServiceOf(options) {
+  if (options.review === null) throw new ReviewError('review-unavailable', 'this Host provides no subagent runtime, so AI review is unavailable')
+  return options.review
+}
+
+/** Validate a client-chosen review key. */
+function reviewKeyOf(key) {
+  if (typeof key !== 'string' || key === '' || key.length > REVIEW_KEY_MAX || /[\u0000-\u001f]/.test(key)) {
+    throw new ReviewError('bad-key', 'the review key must be a short printable string')
+  }
+  return key
+}
+
+/**
+ * Start or fully re-review one scope: a fresh subagent per review key.
+ * @param {object} ctx - host context.
+ * @param {object} options - config plus command bounds.
+ * @param {object} payload - `key`, `scope`, optional `supplement`.
+ * @returns {Promise<object>} the state snapshot.
+ */
+async function reviewStartMethod(ctx, options, payload) {
+  const service = reviewServiceOf(options)
+  const { root, sessionId } = await workingCopyOf(ctx, payload, options)
+  return service.start({
+    key: reviewKeyOf(payload.key),
+    sessionId,
+    root,
+    scope: parseScope(payload.scope),
+    supplement: typeof payload.supplement === 'string' ? payload.supplement.slice(0, 8000) : '',
+  })
+}
+
+/**
+ * Continue a review with a question or update request on one target.
+ * @param {object} ctx - host context.
+ * @param {object} options - config plus command bounds.
+ * @param {object} payload - `key`, `target` (`problem` or `interpretation`), card `id`, `question`.
+ * @returns {Promise<object>} the state snapshot.
+ */
+async function reviewAskMethod(ctx, options, payload) {
+  const service = reviewServiceOf(options)
+  const { sessionId } = await sessionCwdOf(ctx, payload)
+  return service.ask({
+    key: reviewKeyOf(payload.key),
+    sessionId,
+    target: payload.target,
+    id: typeof payload.id === 'string' ? payload.id : '',
+    question: typeof payload.question === 'string' ? payload.question.slice(0, 8000) : '',
+  })
+}
+
+/**
+ * Submit a chosen suggestion or a custom handling note for one problem card.
+ * The same review subagent answers or updates that card in place.
+ * @param {object} ctx - host context.
+ * @param {object} options - config plus command bounds.
+ * @param {object} payload - `key`, `problemId`, optional `suggestionId`, `note`.
+ * @returns {Promise<object>} the state snapshot.
+ */
+async function reviewFeedbackMethod(ctx, options, payload) {
+  const service = reviewServiceOf(options)
+  const { sessionId } = await sessionCwdOf(ctx, payload)
+  return service.feedback({
+    key: reviewKeyOf(payload.key),
+    sessionId,
+    problemId: typeof payload.problemId === 'string' ? payload.problemId : '',
+    suggestionId: typeof payload.suggestionId === 'string' && payload.suggestionId !== '' ? payload.suggestionId : undefined,
+    note: typeof payload.note === 'string' ? payload.note.slice(0, 4000) : '',
+  })
+}
+
+/**
+ * Cancel the pending request of one review key.
+ * @param {object} ctx - host context.
+ * @param {object} options - config plus command bounds.
+ * @param {object} payload - `key`.
+ * @returns {Promise<object>} the state snapshot.
+ */
+async function reviewCancelMethod(ctx, options, payload) {
+  const service = reviewServiceOf(options)
+  const { sessionId } = await sessionCwdOf(ctx, payload)
+  return service.cancelRequest(reviewKeyOf(payload.key), sessionId)
+}
+
+/**
+ * Current snapshot of one review key, with staleness recomputed.
+ * @param {object} ctx - host context.
+ * @param {object} options - config plus command bounds.
+ * @param {object} payload - `key`.
+ * @returns {Promise<object>} the snapshot.
+ */
+async function reviewStateMethod(ctx, options, payload) {
+  const service = reviewServiceOf(options)
+  const { sessionId } = await sessionCwdOf(ctx, payload)
+  return service.state({ key: reviewKeyOf(payload.key), sessionId })
+}
+
+/**
+ * Summaries of every review this Session owns in one repository, so the panel
+ * can mark reviewed scopes without opening them.
+ * @param {object} ctx - host context.
+ * @param {object} options - config plus command bounds.
+ * @param {object} payload - `root`.
+ * @returns {Promise<object>} `{ reviews }`.
+ */
+async function reviewListMethod(ctx, options, payload) {
+  const service = reviewServiceOf(options)
+  const { sessionId, root } = await workingCopyOf(ctx, payload, options)
+  return { reviews: await service.list({ sessionId, root }) }
+}
+
+/**
+ * The effective prompt settings and their defaults.
+ * @param {object} ctx - host context.
+ * @param {object} options - config plus command bounds.
+ * @param {object} payload - `sessionId`.
+ * @returns {Promise<object>} settings value.
+ */
+async function reviewSettingsMethod(ctx, options, payload) {
+  await sessionCwdOf(ctx, payload)
+  const current = options.reviewOptions()
+  return {
+    template: current.template,
+    usingDefault: promptField(options.reviewTemplate, '') === '',
+    defaults: { template: DEFAULT_TEMPLATE },
+  }
+}
+
+/**
+ * Save the template override through the Host config editor; volatile fields
+ * update in place, so nothing restarts.
+ * @param {object} ctx - host context.
+ * @param {object} options - config plus command bounds.
+ * @param {object} payload - `sessionId`, `template`.
+ * @returns {Promise<object>} the saved settings.
+ */
+async function reviewSaveMethod(ctx, options, payload) {
+  await sessionCwdOf(ctx, payload)
+  const entry = ctx.fiber?.entry
+  const editor = ctx.get('configEditor')
+  if (entry === undefined || editor === undefined) throw new ReviewError('no-editor', 'this profile cannot save plugin configuration')
+  const next = { reviewTemplate: typeof payload.template === 'string' ? payload.template : '' }
+  if (next.reviewTemplate.trim() === '') next.reviewTemplate = ''
+  await editor.edit(entry, (current) => ({ ...current, ...next }))
+  return reviewSettingsMethod(ctx, options, payload)
 }

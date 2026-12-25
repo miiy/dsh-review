@@ -24,10 +24,11 @@ const ReactStub = {
  */
 async function load(primitives) {
   let definition
+  const styles = []
   globalThis.window = { __ModuleLoader__: { load: (value) => { definition = value } } }
   globalThis.document = {
     baseURI: 'http://127.0.0.1:3080/',
-    head: { appendChild: () => {} },
+    head: { appendChild: (element) => { styles.push(element.text) } },
     getElementById: () => null,
     createElement: () => ({ set textContent(value) { this.text = value } }),
   }
@@ -41,7 +42,7 @@ async function load(primitives) {
     }
     throw new Error(`unexpected module ${specifier}`)
   })
-  return { definition, module }
+  return { definition, module, styles }
 }
 
 /**
@@ -88,22 +89,39 @@ test('the tab type and its body register under the same key', async () => {
   const tab = tabs[0]
   assert.equal(tab.id, 'dsh-review:panel')
   assert.equal(tab.kind, 'review')
-  assert.equal(tab.keepMounted, false)
+  assert.equal(tab.keepMounted, true, 'the body stays mounted so a focus round trip cannot reset the chosen scope tab')
   assert.equal(tab.guide.length, 1)
   assert.equal(typeof tab.title, 'function')
 
-  assert.equal(slots.length, 1)
+  assert.equal(slots.length, 2)
   const body = slots[0]
   assert.equal(body.options.name, 'sidebar.right.pane.tab')
   assert.equal(body.options.key, tab.id)
   assert.equal(body.options.locale, 'dshReview')
   assert.equal(typeof body.component, 'function')
-  assert.deepEqual(body.options.inject('session-1'), { sessionId: 'session-1' })
+  const injected = body.options.inject('session-1')
+  assert.equal(injected.sessionId, 'session-1')
+  assert.equal(typeof injected.holdFocus, 'function', 'the body can ask the plugin to keep its tab in front')
+  const title = slots[1]
+  assert.equal(title.options.name, 'sidebar.right.pane.tab.title')
+  assert.equal(title.options.key, tab.id)
+  assert.equal(title.options.locale, 'dshReview')
+  assert.equal(typeof title.component, 'function')
 })
 
 test('a host without primitives still registers', async () => {
   const { module } = await load(null)
   const { tabs, slots } = mount(module)
   assert.equal(tabs.length, 1)
-  assert.equal(slots.length, 1)
+  assert.equal(slots.length, 2)
+})
+
+test('a narrow panel stacks the review under the code and drops the connector gutter', async () => {
+  const { module, styles } = await load({})
+  mount(module)
+  const css = styles.join('\n')
+  assert.match(css, /\.dgr-root\{[^}]*container:dgr \/ inline-size/, 'the panel is a size container for its own layout queries')
+  assert.match(css, /@container dgr \(max-width:700px\)\{[^}]*\.dgr-panes\{flex-direction:column\}/, 'a narrow pane stacks its two panes')
+  assert.match(css, /@container dgr \(max-width:700px\)\{[\s\S]*\.dgr-gutter\{display:none\}/, 'a stacked pane has no connector gutter')
+  assert.match(css, /@container dgr \(max-width:700px\)\{[\s\S]*\.dgr-notes-pane\{[^}]*border-top:/, 'the review pane moves under the code with a top rule')
 })
