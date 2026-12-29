@@ -2,7 +2,11 @@
 
 Versions follow [SemVer](https://semver.org/).
 
-## Unreleased
+## 0.2.2
+
+### Changed
+- Compatible with DeepSeek Harness `0.4.0-rc.1` and later, with an open-ended `engines.dsh: >=0.4.0-rc.1`.
+- Revalidated the authenticated WebServer route, review subagent service, and sidebar slots on 0.4; no runtime code change was needed.
 
 ### Added
 - Commit rows show a short tag right after the commit title when that commit already has a review in this Session — 「已审核」, 「审核中」 while a request runs, a 「已过期」 suffix once the code moved, 「审核失败」 after a failed review — so the list tells which commits are reviewed without expanding each one. The commit row carries no problem/interpretation counts; the full summary stays in the recent-records list. The tags come from the new `reviewList` route, one summary per review this Session owns in the repository, refreshed whenever a review changes status.

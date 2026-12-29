@@ -105,7 +105,7 @@ only candidate automatically, and asks when there are several.
 
 ## Requirements
 
-- DeepSeek Harness `^0.3.0-rc.4` on the Web profile
+- DeepSeek Harness `>=0.4.0-rc.1` on the Web profile
 - `git` on the Host, and the Session working directory inside a git working tree
 
 ## Limitations

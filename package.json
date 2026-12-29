@@ -1,6 +1,6 @@
 {
   "name": "dsh-review",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "AI code review for the DeepSeek Harness Web GUI: a read-only review subagent explains working-tree, commit, and branch-comparison changes as interpretation and problem cards, with handling suggestions and follow-up chat, in a native right-Sidebar tab.",
   "icon": "./icon.svg",
   "type": "module",
@@ -40,7 +40,7 @@
   ],
   "engines": {
     "node": ">=20",
-    "dsh": "^0.3.0-rc.4"
+    "dsh": ">=0.4.0-rc.1"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "~3.18.5"

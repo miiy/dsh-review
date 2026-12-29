@@ -78,7 +78,7 @@ dsh plugin --profile <profile> add github:miiy/dsh-review
 
 ## 要求
 
-- DeepSeek Harness `^0.3.0-rc.4` 的 Web profile
+- DeepSeek Harness `>=0.4.0-rc.1` 的 Web profile
 - 宿主机有 `git`，且会话工作目录位于一个 git 工作区内
 
 ## 已知限制
